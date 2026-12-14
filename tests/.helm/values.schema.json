@@ -360,6 +360,7 @@
         },
         "persistantVolumes": {
           "type": "object",
+          "description": "For StatefulSets, each entry generates a volumeClaimTemplate and a matching volumeMount in this container.",
           "additionalProperties": {
             "type": "object",
             "properties": {
@@ -373,7 +374,20 @@
                 "$ref": "#/$defs/envValue"
               },
               "accessModes": {
-                "$ref": "#/$defs/envStringValue"
+                "description": "YAML list as text or an environment map. Native lists require global.validation.allowNativeListsInBuiltInListFields.",
+                "anyOf": [
+                  { "$ref": "#/$defs/envStringValue" },
+                  { "type": "array", "items": { "type": "string" } },
+                  {
+                    "type": "object",
+                    "additionalProperties": {
+                      "oneOf": [
+                        { "type": ["string", "null"] },
+                        { "type": "array", "items": { "type": "string" } }
+                      ]
+                    }
+                  }
+                ]
               }
             },
             "required": ["mountPath", "size", "storageClass"],
@@ -584,6 +598,14 @@
         "alwaysRestart": {
           "$ref": "#/$defs/envValue"
         },
+        "useConfigChecksumV2": {
+          "$ref": "#/$defs/envValue",
+          "description": "Include file boundaries in multi-file checksums on Deployment, StatefulSet and DaemonSet. Off by default to avoid a rollout during upgrades."
+        },
+        "useVolumeClaimTemplatesV2": {
+          "$ref": "#/$defs/envValue",
+          "description": "Opt into resolved mount paths, typed storage classes, native access mode support and optional strict validation of StatefulSet claims. Check immutable fields before changing this setting."
+        },
         "werfWeight": {
           "$ref": "#/$defs/envValue"
         },
@@ -732,6 +754,10 @@
             },
             "clusterDomain": {
               "$ref": "#/$defs/envValue"
+            },
+            "createWithoutTLS": {
+              "$ref": "#/$defs/envValue",
+              "description": "Create a DexAuthenticator for an enabled dexAuth block even without Ingress TLS. Default false."
             }
           },
           "additionalProperties": true
@@ -741,6 +767,10 @@
         },
         "data": {
           "$ref": "#/$defs/envStringValue"
+        },
+        "mergeEnvVarsIntoData": {
+          "$ref": "#/$defs/envValue",
+          "description": "Opt into validating raw Secret data and combining it with envVars. Nonempty raw data takes precedence by default."
         },
         "binaryData": {
           "$ref": "#/$defs/envStringValue"
@@ -1095,7 +1125,7 @@
           "properties": {
             "strict": {
               "type": "boolean",
-              "description": "Opt-in strict mode contract. Default=false for 1.x compatibility. Unknown-key validation covers top-level apps-* names, apps-network-policies and built-in workload sections."
+              "description": "Opt-in strict mode contract. Default=false for 1.x compatibility. Checks top-level apps-* names, apps-network-policies and built-in workload sections. StatefulSet claim checks require useVolumeClaimTemplatesV2."
             },
             "allowNativeListsInBuiltInListFields": {
               "type": "boolean",

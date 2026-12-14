@@ -70,6 +70,25 @@
       {{- end }}
 {{- end -}}
 
+{{- /* Resolve mountPath once per Pod so even a non-deterministic tpl matches the claim. */ -}}
+{{- define "apps-helpers.persistentVolumeMount" -}}
+{{- $ := index . 0 -}}
+{{- $type := index . 1 -}}
+{{- $name := index . 2 -}}
+{{- $volume := index . 3 -}}
+{{- $key := printf "%s/%s/%s" $type $.CurrentContainer.name $name -}}
+{{- if not (hasKey $ "__persistentMounts") }}{{ $_ := set $ "__persistentMounts" dict }}{{ end -}}
+{{- if not (hasKey $.__persistentMounts $key) -}}
+  {{- $path := $volume.mountPath -}}
+  {{- if include "fl.isTrue" (list $ $.CurrentApp $.CurrentApp.useVolumeClaimTemplatesV2) -}}
+    {{- $path = include "fl.value" (list $ $volume $path) -}}
+  {{- end -}}
+  {{- $claim := print $name "-" $type "-" $.CurrentApp.name "-" $.CurrentContainer.name "-" $path | include "fl.formatStringAsDNSLabel" -}}
+  {{- $_ := set $.__persistentMounts $key (dict "name" $claim "mountPath" $path | toJson) -}}
+{{- end -}}
+{{- index $.__persistentMounts $key -}}
+{{- end -}}
+
 {{- /* Mount config files from ConfigMaps created by "configFiles:" option */ -}}
 {{- define "apps-helpers.generateVolumeMounts" }}
     {{- $ := index . 0 }}
@@ -98,9 +117,9 @@
     {{- end }}
     {{- /* Mount persistantVolumes */ -}}
     {{- range $persistantVolumeName, $persistantVolume := $.CurrentContainer.persistantVolumes }}
-    {{- $pvcName := print $persistantVolumeName "-" $.CurrentApp._currentContainersType "-" $.CurrentApp.name "-" $.CurrentContainer.name "-" $persistantVolume.mountPath | include "fl.formatStringAsDNSLabel" }}
-- name: {{ $pvcName | quote }}
-  mountPath: {{ $persistantVolume.mountPath | quote }}
+    {{- $mount := include "apps-helpers.persistentVolumeMount" (list $ $.CurrentApp._currentContainersType $persistantVolumeName $persistantVolume) | fromJson }}
+- name: {{ $mount.name | quote }}
+  mountPath: {{ $mount.mountPath | quote }}
     {{- end }}
 {{- end -}}
 
@@ -134,7 +153,7 @@
   resources:
     {{- . | nindent 4 }}
   {{- end }}
-  {{- $volumeMounts := include "fl.value" (list $ . .volumeMounts) | trim }}
+  {{- $volumeMounts := include "apps-compat.renderListItems" (list $ . "volumeMounts" .volumeMounts) | trim }}
   {{- $volumeMounts = list $volumeMounts (include "apps-helpers.generateVolumeMounts" (list $ .) | trim) | join "\n" | trim }}
   {{- with $volumeMounts }}
   volumeMounts:{{ print $volumeMounts | trim | nindent 2 }}
@@ -172,6 +191,7 @@ spec:
   {{- $_ = set $.CurrentApp "_currentContainersType" "containers" }}
   containers:
   {{- include "apps-helpers.generateContainers" (list $ . .containers) | trim | nindent 2 }}
+  {{- $_ = unset $ "__persistentMounts" }}
   {{- $specsTemplate := dict -}}
   {{- $_ = set $specsTemplate "Lists" ( list "tolerations" "imagePullSecrets" "hostAliases" "resourceClaims" "schedulingGates" "topologySpreadConstraints" "apps-specs.containers.volumes") -}}
   {{- $_ = set $specsTemplate "Maps" (list "affinity" "dnsConfig" "nodeSelector" "overhead" "readinessGates" "securityContext") -}}
@@ -218,7 +238,7 @@ spec:
     {{- with include "apps.generateContainerEnvVars" (list $ . .envVars) | trim }}
     {{- . | nindent 0 }}
     {{- end }}
-    {{- with (include "fl.value" (list $ . .env) | trim) }}
+    {{- with (include "apps-compat.renderListItems" (list $ . "env" .env) | trim) }}
     {{- . | nindent 0}}
     {{- end }}
     {{- with (include "fl.generateContainerFromSecretsEnvVars" (list $ . .fromSecretsEnvVars) | trim) }}
@@ -237,7 +257,7 @@ spec:
     {{- with (include "apps-helpers.generateSharedEnvSecretsEnvFrom" (list $ .) | trim) }}
     {{- . | nindent 0 }}
     {{- end }}
-    {{- with include "fl.value" (list $ . .envFrom) | trim }}
+    {{- with include "apps-compat.renderListItems" (list $ . "envFrom" .envFrom) | trim }}
     {{- . | nindent 0 }}
     {{- end }}
     {{- /* Mount envs from Secret created by "secretEnvVars:" option */ -}}

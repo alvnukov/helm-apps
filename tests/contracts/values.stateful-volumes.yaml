@@ -1,0 +1,21 @@
+apps-stateful:
+  compat-stateful:
+    volumeClaimTemplates: |
+      - metadata:
+          name: data
+        spec:
+          accessModes:
+            - ReadWriteOnce
+          resources:
+            requests:
+              storage: 1Gi
+    containers:
+      main:
+        volumeMounts: |
+          - name: data
+            mountPath: /data
+        persistantVolumes:
+          logs:
+            mountPath: /logs
+            storageClass: standard
+            size: 2Gi

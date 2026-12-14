@@ -7,6 +7,23 @@ This project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.10.3] - 2026-12-14
+
+### Fixed
+- Fix invalid StatefulSet YAML when multiple `persistantVolumes` are configured or when generated claims follow explicit `volumeClaimTemplates`.
+- Default the StatefulSet service name to the app name when the entire service block is absent. Preserve external service names and explicit empty lists.
+- Combine empty and flow-style YAML lists with generated entries. Fix flow-style lists in Ingress, Certificate, DexClient and Strimzi resources.
+- Prefer an exact environment over matching regexes in structured values. Preserve errors on ambiguous regex fallback.
+- Handle Secret files named after an environment. Reject ambiguous selections that could expose another environment's data.
+- Preserve string types for Ingress and Certificate names, including names already quoted by templates.
+
+### Compatibility
+- Claim naming and checksum algorithms are unchanged by default. Multiple PVCs work without new settings. CI compares historical renders against both 1.10.1 and 1.10.2 before release.
+- `useVolumeClaimTemplatesV2: true` on a StatefulSet enables resolved mount paths, typed storage classes, native access modes with the existing list opt-in and additional checks in strict mode. Compare immutable claim templates before enabling it.
+- `useConfigChecksumV2: true` on a workload distinguishes file boundaries. Enabling it can trigger a one-time rollout for Pods with several managed files.
+- Nonempty raw Secret data keeps precedence. Set `mergeEnvVarsIntoData: true` on a Secret to validate raw data, merge envVars and reject conflicting keys.
+- Without TLS, Ingress auth annotations continue to use an external authenticator unless `dexAuth.createWithoutTLS: true` is set. For a headless Service without ports, explicitly set `ports: "[]"`.
+
 ## [1.10.2] - 2026-10-12
 
 ### Added

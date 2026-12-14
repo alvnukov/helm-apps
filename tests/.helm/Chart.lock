@@ -1,6 +1,6 @@
 dependencies:
 - name: helm-apps
   repository: file://../../charts/helm-apps/
-  version: 1.8.11
-digest: sha256:94199ac8b19c9f783435d27d8fe77997688e0883806748f0e79256aeb20e1b3f
-generated: "2026-04-09T15:42:46.207021+03:00"
+  version: 1.10.3
+digest: sha256:b6310d1e247953b2d46b2b9a2559223219a19a15601817bfcb6f4d52639139bc
+generated: "2026-12-14T19:43:15.697102+03:00"

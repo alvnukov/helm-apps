@@ -175,7 +175,8 @@
 {{- $currentEnv := index . 2 }}
 {{- $_ := set $ "_CurrentFuncError" "" }}
 {{- $regexList := list }}
-{{- if eq $currentEnv "" }}
+{{- /* Structured values also probe for regex matches before choosing a branch. */}}
+{{- if or (eq $currentEnv "") (hasKey $val $currentEnv) }}
 {{- print "not found" }}
 {{- else }}
 {{- range $env, $value := omit $val "_default" $currentEnv }}

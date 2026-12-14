@@ -369,8 +369,7 @@ apps-stateless:
 Если `tls.enabled=true` и `secret_name` не задан:
 - библиотека генерирует `Certificate` автоматически.
 
-`dexAuth` в ingress:
-- включает генерацию связанного `DexAuthenticator` для защиты приложения.
+`dexAuth.enabled` включает аннотации Ingress. Библиотека создаёт связанный `DexAuthenticator`, если включён TLS или явно задано `dexAuth.createWithoutTLS: true`.
 
 ## 11. Безопасность и доступы
 

@@ -1,0 +1,105 @@
+# Existing installations with external services, immutable claims and raw Secrets.
+global:
+  env: production
+  validation:
+    strict: true
+    allowNativeListsInBuiltInListFields: true
+
+apps-stateful:
+  ledger:
+    enabled: true
+    service:
+      enabled: true
+      headless: true
+      ports:
+        dev: |
+          - port: 8080
+    containers:
+      main:
+        image: {name: alpine, staticTag: "3"}
+        persistantVolumes:
+          data:
+            mountPath: /data
+            size: 10Gi
+            storageClass: ""
+            accessModes: [ReadOnlyMany]
+        configFiles:
+          first: {mountPath: /etc/first, content: abc}
+          second: {mountPath: /etc/second, content: def}
+    initContainers:
+      unused:
+        enabled: false
+        persistantVolumes:
+          partial: {mountPath: /tmp}
+  archive:
+    enabled: true
+    service:
+      enabled: false
+    extraSpec: |
+      serviceName: external-archive
+    containers:
+      main:
+        image: {name: alpine, staticTag: "3"}
+        persistantVolumes:
+          data:
+            mountPath: /archive
+            size: 5Gi
+            storageClass: '{{ "fast" | quote }}'
+  cache:
+    enabled: true
+    service:
+      name: cache
+    containers:
+      main:
+        image: {name: alpine, staticTag: "3"}
+        persistantVolumes:
+          data:
+            mountPath: /cache
+            size: 1Gi
+
+apps-secrets:
+  legacy:
+    enabled: true
+    data: |
+      MODE: cmF3
+    envVars:
+      MODE: unused
+      NEVER_RENDER: '{{ fail "raw data must take precedence" }}'
+
+apps-ingresses:
+  quoted-portal:
+    enabled: true
+    host: quoted.example.org
+    ingressClassName: '{{ "nginx" | quote }}'
+    tls:
+      enabled: true
+      secret_name: '{{ "123" | squote }}'
+    paths: |
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            name: portal
+            port:
+              number: 80
+  portal:
+    enabled: true
+    host: portal.example.org
+    ingressClassName: nginx
+    dexAuth:
+      enabled: true
+      clusterDomain: cluster.local
+    paths: |
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            name: portal
+            port:
+              number: 80
+
+apps-certificates:
+  quoted-cert:
+    enabled: true
+    name: '{{ "123" | quote }}'
+    host: quoted.example.org

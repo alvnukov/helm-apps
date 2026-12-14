@@ -116,6 +116,7 @@ Use this file as machine-oriented context for AI prompts about helm-apps values 
 - `kafka`
 - `labels`
 - `limits`
+- `mergeEnvVarsIntoData`
 - `name`
 - `nodeSelector`
 - `paths`
@@ -138,6 +139,8 @@ Use this file as machine-oriented context for AI prompts about helm-apps values 
 - `topics`
 - `topologySpreadConstraints`
 - `type`
+- `useConfigChecksumV2`
+- `useVolumeClaimTemplatesV2`
 - `versionKey`
 - `verticalPodAutoscaler`
 - `volumes`
@@ -316,8 +319,10 @@ Use this file as machine-oriented context for AI prompts about helm-apps values 
 - `apps-compat.enforceAllowedKeys`
 - `apps-compat.forbidLegacyServiceAccountClusterRole`
 - `apps-compat.hasEnvValueSelection`
+- `apps-compat.joinLists`
 - `apps-compat.kubeAtLeast`
 - `apps-compat.kubeVersion`
+- `apps-compat.listItems`
 - `apps-compat.normalizeContainerSpec`
 - `apps-compat.normalizeCronJobSpec`
 - `apps-compat.normalizeJobSpec`
@@ -326,6 +331,8 @@ Use this file as machine-oriented context for AI prompts about helm-apps values 
 - `apps-compat.normalizeServiceSpec`
 - `apps-compat.normalizeStatefulSetSpec`
 - `apps-compat.pruneBelow`
+- `apps-compat.quotedName`
+- `apps-compat.renderListItems`
 - `apps-compat.renderListResolved`
 - `apps-compat.renderListText`
 - `apps-compat.renderRaw`
@@ -380,6 +387,7 @@ Use this file as machine-oriented context for AI prompts about helm-apps values 
 - `apps-helpers.genereteContainersEnvFrom`
 - `apps-helpers.jobTemplate`
 - `apps-helpers.metadataGenerator`
+- `apps-helpers.persistentVolumeMount`
 - `apps-helpers.podTemplate`
 - `apps-infra`
 - `apps-infra.node-groups`
@@ -409,6 +417,7 @@ Use this file as machine-oriented context for AI prompts about helm-apps values 
 - `apps-release.resolveEntry`
 - `apps-release.validateValue`
 - `apps-secrets`
+- `apps-secrets.isEncodedMap`
 - `apps-secrets.render`
 - `apps-service-accounts`
 - `apps-service-accounts._metadataNamespaced`
@@ -421,11 +430,13 @@ Use this file as machine-oriented context for AI prompts about helm-apps values 
 - `apps-services`
 - `apps-services.render`
 - `apps-specs.containers.volumes`
+- `apps-specs.generatedVolumeClaims`
 - `apps-specs.selector`
 - `apps-specs.serviceName`
 - `apps-specs.volumeClaimTemplates`
 - `apps-stateful`
 - `apps-stateful.render`
+- `apps-stateful.validateClaims`
 - `apps-stateless`
 - `apps-stateless.render`
 - `apps-system.serviceAccount`

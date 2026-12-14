@@ -206,6 +206,7 @@ if [[ "${RUN_CONTRACTS}" -eq 1 ]]; then
 
   echo "==> Review regression checks"
   bash scripts/check-regressions.sh
+  ruby scripts/check-upgrade.rb
 fi
 
 echo "Local CI validate checks passed."

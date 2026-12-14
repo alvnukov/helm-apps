@@ -134,6 +134,47 @@ true
 {{- end -}}
 {{- end -}}
 
+{{- /* These fields used to accept YAML scalars. Keep quotes supplied by old
+       templates from becoming part of the name, and preserve literal on/001. */ -}}
+{{- define "apps-compat.quotedName" -}}
+{{- $name := trim . -}}
+{{- $parsed := fromYaml (print "name: " $name) -}}
+{{- if kindIs "string" $parsed.name -}}
+  {{- $parsed.name | quote -}}
+{{- else -}}
+  {{- $name | quote -}}
+{{- end -}}
+{{- end -}}
+
+{{- /* Preserve a single list verbatim, including an explicit [] on upgrades. */ -}}
+{{- define "apps-compat.joinLists" -}}
+{{- $sources := compact . -}}
+{{- if lt (len $sources) 2 -}}
+  {{- join "" $sources -}}
+{{- else -}}
+  {{- $items := list -}}
+  {{- range $source := $sources -}}
+    {{- $items = append $items (include "apps-compat.listItems" $source) -}}
+  {{- end -}}
+  {{- compact $items | join "\n" | default "[]" -}}
+{{- end -}}
+{{- end -}}
+
+{{- /* Flow sequences need block syntax when concatenated or indented at key level. */ -}}
+{{- define "apps-compat.listItems" -}}
+{{- if regexMatch "^(#[^\n]*\n\\s*)*\\[" . -}}
+  {{- $parsed := fromYaml (printf "items:%s" (nindent 2 .)) -}}
+  {{- if hasKey $parsed "Error" }}{{ fail $parsed.Error }}{{ end -}}
+  {{- with $parsed.items }}{{ toYaml . }}{{ end -}}
+{{- else -}}
+  {{- . -}}
+{{- end -}}
+{{- end -}}
+
+{{- define "apps-compat.renderListItems" -}}
+{{- include "apps-compat.renderListResolved" . | include "apps-compat.listItems" -}}
+{{- end -}}
+
 {{- define "apps-compat.renderListResolved" -}}
 {{- $ := index . 0 -}}
 {{- $scope := index . 1 -}}
@@ -176,10 +217,7 @@ true
 {{- $value := index . 1 -}}
 {{- if kindIs "map" $value -}}
   {{- $currentEnv := include "fl.currentEnv" (list $) | trim -}}
-  {{- $regexState := "" -}}
-  {{- if ne $currentEnv "" -}}
-    {{- $regexState = include "_fl.getValueRegex" (list $ $value $currentEnv) -}}
-  {{- end -}}
+  {{- $regexState := include "_fl.getValueRegex" (list $ $value $currentEnv) -}}
   {{- if or (hasKey $value "_default") (and (ne $currentEnv "") (hasKey $value $currentEnv)) (ne $regexState "not found") -}}true{{- end -}}
 {{- end -}}
 {{- end -}}
@@ -188,10 +226,7 @@ true
 {{- $ := index . 0 -}}
 {{- $value := index . 1 -}}
 {{- $currentEnv := include "fl.currentEnv" (list $) | trim -}}
-{{- $regexState := "" -}}
-{{- if ne $currentEnv "" -}}
-  {{- $regexState = include "_fl.getValueRegex" (list $ $value $currentEnv) -}}
-{{- end -}}
+{{- $regexState := include "_fl.getValueRegex" (list $ $value $currentEnv) -}}
 {{- if and (ne $currentEnv "") (hasKey $value $currentEnv) -}}
 {{- dict "wrapper" (index $value $currentEnv) | toJson -}}
 {{- else if ne $regexState "not found" -}}
@@ -289,6 +324,7 @@ true
 {{- if eq $type "apps-stateless" -}}
   {{- $allowed = concat $allowed (list
   "reloader"
+  "useConfigChecksumV2"
   "replicas"
   "minReadySeconds"
   "progressDeadlineSeconds"
@@ -301,6 +337,8 @@ true
 {{- else if eq $type "apps-stateful" -}}
   {{- $allowed = concat $allowed (list
   "reloader"
+  "useConfigChecksumV2"
+  "useVolumeClaimTemplatesV2"
   "replicas"
   "minReadySeconds"
   "progressDeadlineSeconds"
@@ -316,6 +354,7 @@ true
 {{- else if eq $type "apps-daemonsets" -}}
   {{- $allowed = concat $allowed (list
   "reloader"
+  "useConfigChecksumV2"
   "minReadySeconds"
   "revisionHistoryLimit"
   "updateStrategy"

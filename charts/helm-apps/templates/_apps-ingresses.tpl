@@ -17,17 +17,17 @@
 {{- with $sharedMetadata.annotations }}
 {{- $userAnnotations = toYaml . | trim }}
 {{- end }}
-{{- $hasDexAuthAnnotations := false }}
-{{- with .dexAuth }}
-{{- if include "fl.isTrue" (list $ $.CurrentApp .enabled) }}
-{{- $hasDexAuthAnnotations = true }}
-{{- end }}
+{{- $dexAuthEnabled := and .dexAuth (include "fl.isTrue" (list $ . .dexAuth.enabled)) }}
+{{- $tlsEnabled := and .tls (include "fl.isTrue" (list $ . .tls.enabled)) }}
+{{- $tlsSecret := "" }}
+{{- if $tlsEnabled }}
+{{- $tlsSecret = include "fl.value" (list $ . .tls.secret_name) }}
 {{- end }}
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
   name: {{ .name | quote }}
-  {{- if or $ingressClass $userAnnotations $hasDexAuthAnnotations }}
+  {{- if or $ingressClass $userAnnotations $dexAuthEnabled }}
   annotations:
     {{- with $ingressClass }}
     kubernetes.io/ingress.class: {{ . | quote }}
@@ -35,7 +35,7 @@ metadata:
     {{- with $userAnnotations }}
     {{- . | nindent 4 }}
     {{- end }}
-    {{- if $hasDexAuthAnnotations }}
+    {{- if $dexAuthEnabled }}
     {{- with .dexAuth }}
     {{- include "apps-utils.enterScope" (list $ "dexAuth") }}
     {{- $dexNamespace := "" }}
@@ -54,53 +54,42 @@ metadata:
   {{- end }}
   labels: {{- include "fl.generateLabels" (list $ . .name) | nindent 4 }}
 spec:
-  {{- if include "fl.value" (list $ . .ingressClassName) }}
-  ingressClassName: {{ include "fl.value" (list $ . .ingressClassName) }}{{- end }}
-  {{- if .tls }}
-  {{- if include "fl.isTrue" (list $ . .tls.enabled) }}
+  {{- with include "fl.value" (list $ . .ingressClassName) }}
+  ingressClassName: {{ include "apps-compat.quotedName" . }}
+  {{- end }}
+  {{- if $tlsEnabled }}
   tls:
-  {{- if (include "fl.value" (list $ . .tls.secret_name)) }}
-  - secretName: {{ include "fl.value" (list $ . .tls.secret_name) }}
-  {{- else }}
-  - secretName: {{ include "fl.value" (list $ . .name) }}
-  {{- end }}
-  {{- end }}
+  - secretName: {{ $tlsSecret | default .name | include "apps-compat.quotedName" }}
   {{- end }}
   rules:
   - host: {{ include "fl.valueQuoted" (list $ . .host) }}
     http:
-      paths: {{- include "fl.value" (list $ . .paths) | trim | nindent 6 }}
+      paths: {{- include "fl.value" (list $ . .paths) | trim | nindent 8 }}
   {{- with include "apps-compat.renderRaw" (list $ . .extraSpec) | trim }}
   {{- . | nindent 2 }}
   {{- end }}
-{{- if .tls }}
-{{- if include "fl.isTrue" (list $ . .tls.enabled) }}
-{{- if not (include "fl.value" (list $ . .tls.secret_name)) }}
+{{- if and $tlsEnabled (not $tlsSecret) }}
 {{- include "apps-utils.enterScope" (list $ "tls") }}
 {{- include "apps-utils.printPath" $ -}}
 {{- include "apps-components.cerificate" (list $ .) }}
 {{- include "apps-utils.leaveScope" $ }}
 {{- end -}}
 
-{{- with .dexAuth }}
-{{- if (include "fl.isTrue" (list $ $.CurrentApp .enabled)) }}
-{{- $_ := set $.CurrentApp "applicationDomain" $.CurrentApp.host }}
-{{- if $.CurrentApp.class }}
-{{- $_ = set $.CurrentApp "applicationIngressClassName" $.CurrentApp.class }}
-{{- else }}
-{{- $_ = set $.CurrentApp "applicationIngressClassName" (include "apps-utils.requiredValue" (list $ $.CurrentApp "ingressClassName")) }}
+{{- if and $dexAuthEnabled (or $tlsEnabled (include "fl.isTrue" (list $ . .dexAuth.createWithoutTLS))) }}
+{{- $_ := set . "applicationDomain" .host }}
+{{- if .class }}
+{{- $_ = set . "applicationIngressClassName" .class }}
+{{- else if $tlsEnabled }}
+{{- $_ = set . "applicationIngressClassName" (include "apps-utils.requiredValue" (list $ . "ingressClassName")) }}
+{{- else if .ingressClassName }}
+{{- $_ = set . "applicationIngressClassName" .ingressClassName }}
 {{- end }}
-{{- if (include "fl.value" (list $ . $.CurrentApp.tls.secret_name)) }}
-{{- $_ = set $.CurrentApp "applicationIngressCertificateSecretName" (include "fl.value" (list $ $.CurrentApp $.CurrentApp.tls.secret_name)) }}
-{{- else }}
-{{- $_ = set $.CurrentApp "applicationIngressCertificateSecretName" (include "fl.value" (list $ $.CurrentApp $.CurrentApp.name)) }}
+{{- if $tlsEnabled }}
+{{- $_ = set . "applicationIngressCertificateSecretName" ($tlsSecret | default .name) }}
 {{- end }}
 ---
 {{- include "apps-dex-authenticators.render" $ }}
 {{- end }}
-{{- end }}
-{{- end }}
 
-{{- end }}
 {{- end }}
 {{- end }}

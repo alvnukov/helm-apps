@@ -1,0 +1,23 @@
+global:
+  env: production
+  validation:
+    strict: true
+  _includes:
+    db-storage:
+      containers:
+        main:
+          persistantVolumes:
+            data:
+              storageClass: ""
+apps-stateful:
+  db:
+    enabled: true
+    useVolumeClaimTemplatesV2: true
+    _include: ["db-storage"]
+    containers:
+      main:
+        image: {name: alpine, staticTag: "3"}
+        persistantVolumes:
+          data:
+            mountPath: /data
+            size: 2Gi

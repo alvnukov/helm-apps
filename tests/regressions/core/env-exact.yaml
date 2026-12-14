@@ -1,0 +1,19 @@
+global:
+  env: production
+apps-services:
+  frontend:
+    enabled: true
+    ports:
+      production: |
+        - port: 80
+      "^prod.*$": |
+        - port: 81
+      "^prod.+$": |
+        - port: 82
+apps-network-policies:
+  frontend:
+    enabled: true
+    spec:
+      production: {podSelector: {matchLabels: {app: frontend}}}
+      "^prod.*$": {podSelector: {matchLabels: {app: one}}}
+      "^prod.+$": {podSelector: {matchLabels: {app: two}}}

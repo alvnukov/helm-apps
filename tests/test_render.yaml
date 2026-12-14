@@ -2874,6 +2874,8 @@ spec:
           subPath: secret.conf
         - mountPath: /data2
           name: data2-containers-app-1-container-1--data2
+        - mountPath: /logs
+          name: logs-containers-app-1-container-1--logs
       dnsPolicy: ClusterFirstWithHostNet
       hostNetwork: true
       imagePullSecrets:
@@ -2953,6 +2955,16 @@ spec:
         requests:
           storage: 1Gi
       storageClassName: localStorage
+      volumeMode: Filesystem
+  - metadata:
+      name: logs-containers-app-1-container-1--logs
+    spec:
+      accessModes:
+      - ReadWriteOnce
+      resources:
+        requests:
+          storage: 2Gi
+      storageClassName: standard
       volumeMode: Filesystem
 ---
 # Source: tests/templates/init-helm-apps-library.yaml

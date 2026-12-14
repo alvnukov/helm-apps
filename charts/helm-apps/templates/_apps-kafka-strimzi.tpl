@@ -32,7 +32,7 @@ spec:
             {{- . | nindent 12 }}
             {{- end }}
         {{- with .exporter.tolerations }}
-        tolerations:{{ include "fl.value" (list $ $.CurrentApp .) | trim | nindent 8 }}
+        tolerations:{{ include "fl.value" (list $ $.CurrentApp .) | trim | nindent 10 }}
         {{- end }}
         {{- with .exporter.affinity }}
         affinity:{{ include "fl.value" (list $ . .) | trim | nindent 10 }}
@@ -63,7 +63,7 @@ spec:
         priorityClassName: {{ . }}
         {{- end }}
         {{- with .tolerations }}
-        tolerations:{{ include "fl.value" (list $ $.CurrentApp .) | trim | nindent 8 }}
+        tolerations:{{ include "fl.value" (list $ $.CurrentApp .) | trim | nindent 10 }}
         {{- end }}
         {{- with .affinity }}
         affinity:{{ include "fl.value" (list $ $.CurrentApp .) | trim | nindent 10 }}
@@ -111,7 +111,7 @@ spec:
             prometheus.deckhouse.io/port: "9404"
             prometheus.deckhouse.io/sample-limit: "{{ include "fl.value" (list $ . .prometheusSampleLimit) | default 5000 }}"
         {{- with .zookeeper.tolerations }}
-        tolerations:{{ include "fl.value" (list $ $.CurrentApp .) | trim | nindent 8 }}
+        tolerations:{{ include "fl.value" (list $ $.CurrentApp .) | trim | nindent 10 }}
         {{- end }}
         {{- with include "fl.valueQuoted" (list $ . .priorityClassName) | trim }}
         priorityClassName: {{ . }}
@@ -145,7 +145,7 @@ spec:
         priorityClassName: {{ . }}
         {{- end }}
         {{- with .entityOperator.tolerations }}
-        tolerations:{{ include "fl.value" (list $ $.CurrentApp .) | trim | nindent 8 }}
+        tolerations:{{ include "fl.value" (list $ $.CurrentApp .) | trim | nindent 10 }}
         {{- end }}
         {{- with .entityOperator.affinity }}
         affinity:{{ include "fl.value" (list $ $.CurrentApp .) | trim | nindent 10 }}

@@ -55,7 +55,7 @@ cases['dex'] = lambda do |chart|
   assert(annotations['nginx.ingress.kubernetes.io/auth-url'] ==
     'https://web-dex-authenticator.release-space.svc.cluster.local/dex-authenticator/auth', 'Dex auth-url missing or wrong namespace')
   assert(annotations['nginx.ingress.kubernetes.io/auth-signin'] == 'https://$host/dex-authenticator/sign_in', 'Dex auth-signin missing')
-  resource(docs, 'DexAuthenticator')
+  assert(resource(docs, 'DexAuthenticator').dig('spec', 'applicationIngressCertificateSecretName') == 'existing-tls', 'Dex lost existing TLS secret')
   ['werf-space', {'_default' => 'werf-space'}].each do |namespace|
     docs = render(chart, {'werf' => {'namespace' => namespace}, 'apps-ingresses' => {'web' => web}})
     assert(resource(docs, 'Ingress').dig('metadata', 'annotations', 'nginx.ingress.kubernetes.io/auth-url') ==
@@ -66,6 +66,90 @@ cases['dex'] = lambda do |chart|
     'https://web-dex-authenticator.release-space.svc.cluster.local/dex-authenticator/auth', 'empty werf namespace did not fall back to release namespace')
   docs = render(chart, {'apps-ingresses' => {'web' => ingress}})
   assert(!(resource(docs, 'Ingress').dig('metadata', 'annotations') || {}).key?('nginx.ingress.kubernetes.io/auth-url'), 'disabled Dex generated auth annotations')
+end
+cases['dex-tls-modes'] = lambda do |chart|
+  dex = {'enabled' => true, 'clusterDomain' => 'cluster.local'}
+  web = ingress.merge('dexAuth' => dex.merge('createWithoutTLS' => true))
+  web.delete('tls')
+  web.delete('ingressClassName')
+  docs = render(chart, {'apps-ingresses' => {
+    'plain' => web,
+    'disabled' => web.merge('class' => 'nginx', 'tls' => {'enabled' => false, 'secret_name' => 'stale'},
+                            'dexAuth' => dex.merge('createWithoutTLS' => {'prod' => true})),
+    'managed' => web.merge('ingressClassName' => 'nginx', 'tls' => {'enabled' => true},
+                           'dexAuth' => dex.merge('createWithoutTLS' => false))
+  }})
+  %w[plain disabled managed].each do |name|
+    auth = resource(docs, 'DexAuthenticator', name).fetch('spec')
+    assert(auth['applicationDomain'] == web['host'], "Dex lost application domain for #{name}")
+    assert(auth['applicationIngressClassName'] == (name == 'plain' ? nil : 'nginx'), "wrong Dex ingress class for #{name}")
+    assert(auth['applicationIngressCertificateSecretName'] == (name == 'managed' ? 'managed' : nil), "wrong Dex TLS secret for #{name}")
+  end
+  assert(docs.select { |doc| doc['kind'] == 'Certificate' }.map { |doc| doc.dig('metadata', 'name') } == ['managed'], 'unexpected Dex certificates')
+end
+cases['dex-compatibility'] = lambda do |chart|
+  dex = {'enabled' => true, 'clusterDomain' => 'cluster.local'}
+  web = ingress.merge('dexAuth' => dex)
+  web.delete('ingressClassName')
+  plain = web.reject { |key, _| key == 'tls' }
+  docs = render(chart, {'apps-ingresses' => {
+    'external' => plain,
+    'inactive' => plain.merge('tls' => {'enabled' => false}, 'dexAuth' => dex.merge('createWithoutTLS' => {'dev' => true})),
+    'off' => plain.merge('dexAuth' => {'enabled' => false, 'createWithoutTLS' => true}),
+    'legacy' => web.merge('class' => {'dev' => 'nginx'})
+  }})
+  %w[external inactive].each do |name|
+    auth_url = resource(docs, 'Ingress', name).dig('metadata', 'annotations', 'nginx.ingress.kubernetes.io/auth-url')
+    assert(auth_url == "https://#{name}-dex-authenticator.release-space.svc.cluster.local/dex-authenticator/auth", 'external Dex URL lost')
+  end
+  auth = docs.select { |doc| doc['kind'] == 'DexAuthenticator' }
+  assert(auth.map { |doc| doc.dig('metadata', 'name') } == ['legacy'], 'unexpected DexAuthenticator without TLS')
+  assert(!auth.first.fetch('spec').key?('applicationIngressClassName'), 'unmatched class map must not add a class')
+end
+cases['headless-service'] = lambda do |chart|
+  app = {'enabled' => true, 'containers' => {'main' => {'image' => {'name' => 'nginx', 'staticTag' => '1.27'}}}}
+  headless = {'enabled' => true, 'headless' => {'prod' => true}}
+  docs = render(chart, {'apps-stateful' => {
+    'db' => app.merge('service' => headless.merge('name' => 'db-dns', 'ports' => "[]\n")),
+    'implicit' => app.merge('service' => headless),
+    'inactive' => app.merge('service' => headless.merge('ports' => {'dev' => '- port: 80'})),
+    'off' => app.merge('service' => {'enabled' => false, 'headless' => true}),
+    'regular' => app.merge('service' => {'enabled' => true, 'headless' => false})
+  }})
+  assert(docs.count { |doc| doc['kind'] == 'Service' } == 1, 'missing or inactive ports created a Service')
+  service = resource(docs, 'Service', 'db-dns').fetch('spec')
+  assert(service['ports'] == [], 'explicit empty ports list was lost')
+  assert(service['clusterIP'] == 'None' && service.dig('selector', 'app') == 'db', 'headless service lost clusterIP or selector')
+  assert(resource(docs, 'StatefulSet', 'db').dig('spec', 'serviceName') == 'db-dns', 'StatefulSet service name mismatch')
+end
+cases['ingress-flow-paths'] = lambda do |chart|
+  web = ingress.merge('ingressClassName' => 'on', 'tls' => {'enabled' => true, 'secret_name' => '123'},
+    'paths' => '[{path: /, pathType: Prefix, backend: {service: {name: web, port: {number: 80}}}}]')
+  spec = resource(render(chart, {'apps-ingresses' => {'web' => web}}), 'Ingress').fetch('spec')
+  assert(spec['ingressClassName'] == 'on' && spec.dig('tls', 0, 'secretName') == '123', 'Ingress names must be strings')
+  assert(spec.dig('rules', 0, 'http', 'paths') == Psych.safe_load(web['paths']), 'Ingress paths lost list structure')
+end
+cases['certificate-flow-hosts'] = lambda do |chart|
+  cert = {'enabled' => true, 'name' => '123', 'host' => 'one.example.org', 'hosts' => '[two.example.org, three.example.org]'}
+  docs = render(chart, {'apps-certificates' => {'web' => cert}})
+  spec = resource(docs, 'Certificate', '123').fetch('spec')
+  assert(spec['secretName'] == '123', 'Certificate lost string secret name')
+  assert(spec['dnsNames'] == %w[one.example.org two.example.org three.example.org], 'Certificate host and hosts must form one list')
+end
+cases['dex-flow-uris'] = lambda do |chart|
+  client = {'enabled' => true, 'redirectURIs' => '["https://web.example.org/callback"]'}
+  docs = render(chart, {'apps-dex-clients' => {'web' => client}})
+  assert(resource(docs, 'DexClient').dig('spec', 'redirectURIs') == ['https://web.example.org/callback'], 'Dex redirectURIs lost list structure')
+end
+cases['kafka-flow-tolerations'] = lambda do |chart|
+  app = Psych.safe_load(File.read(File.join(ROOT, 'tests/contracts/values.yaml'))).fetch('apps-kafka-strimzi').fetch('compat-kafka')
+  components = {'kafka' => app, 'kafkaExporter' => app.fetch('exporter'), 'zookeeper' => app.fetch('zookeeper'), 'entityOperator' => app.fetch('entityOperator')}
+  components.each { |name, values| values['tolerations'] = "[{key: #{name}, operator: Exists}]" }
+  kafka = resource(render(chart, {'apps-kafka-strimzi' => {'cluster' => app}}), 'Kafka')
+  components.each_key do |name|
+    tolerations = kafka.dig('spec', name, 'template', 'pod', 'tolerations')
+    assert(tolerations == [{'key' => name, 'operator' => 'Exists'}], "wrong #{name} tolerations")
+  end
 end
 cases['network-spec'] = lambda do |chart|
   map = render(chart, {'apps-network-policies' => {'deny-all' => {'enabled' => true, 'spec' => {'podSelector' => {}}}}})

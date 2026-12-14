@@ -40,24 +40,25 @@ spec:
 {{- $ := index . 0 }}
 {{- $RelatedScope := index . 1 }}
 {{- with $RelatedScope }}
+{{- $name := include "fl.value" (list $ . .name) | include "apps-compat.quotedName" }}
 apiVersion: cert-manager.io/v1
 kind: Certificate
 metadata:
-  name: {{ include "fl.value" (list $ . .name) }}
+  name: {{ $name }}
   {{- with include "apps-helpers.generateAnnotations" (list $ .) | trim }}
   {{- . | nindent 2 }}
   {{- end }}
 spec:
-  secretName: {{ include "fl.value" (list $ . .name) }}
+  secretName: {{ $name }}
   issuerRef:
     kind: ClusterIssuer
     name: {{ include "fl.valueQuoted" (list $ . .clusterIssuer) | default "letsencrypt" }}
   dnsNames:
-  {{- with .host }}
-  - {{ include "fl.valueQuoted" (list $ $RelatedScope .) }}
+  {{- with include "fl.valueQuoted" (list $ . .host) }}
+  - {{ . }}
   {{- end }}
-  {{- with .hosts }}
-  {{- include "fl.value" (list $ $RelatedScope .) | nindent 2 }}
+  {{- with include "apps-compat.renderListItems" (list $ . "hosts" .hosts) }}
+  {{- . | nindent 2 }}
   {{- end }}
 {{- end }}
 {{- end }}
@@ -324,44 +325,48 @@ data:{{ include "apps-components.generateSecretEnvVarsData" (list $ . .secretEnv
 
 {{- define "apps-components.generate-config-checksum" }}
 {{- $ := index . 0 }}
-{{- $RelatedScope := index . 1 }}
-  {{- /* Loop through containers to generate Pod volumes */ -}}
-{{- $allConfigMaps := "" }}
+{{- $checksum := dict "parts" (list) "fileCount" 0 }}
 {{- range $_, $containersType := list "initContainers" "containers" }}
 {{- range $_containerName, $_container := index $.CurrentApp $containersType }}
 {{- $_ := set . "name" $_containerName }}
 {{- $_ := set $ "CurrentContainer" . }}
-{{- if hasKey . "enabled" }}
-{{- if include "fl.isTrue" (list $ . .enabled) }}
-{{- $allConfigMaps = print $allConfigMaps (include "apps-components._generate-config-checksum" (list $ $containersType)) }}
-{{- end }}
-{{- else }}
-{{- $allConfigMaps = print $allConfigMaps (include "apps-components._generate-config-checksum" (list $ $containersType)) }}
+{{- if or (not (hasKey . "enabled")) (include "fl.isTrue" (list $ . .enabled)) }}
+{{- include "apps-components._generate-config-checksum" (list $ $containersType $checksum) }}
 {{- end }}
 {{- end }}
-
 {{- end }}
-{{- printf "checksum/config: '%s'" ($allConfigMaps | sha256sum) }}
+{{- /* Secret env payloads already have JSON boundaries. Only multiple files need framing. */}}
+{{- $input := join "" $checksum.parts }}
+{{- if and (gt $checksum.fileCount 1) (include "fl.isTrue" (list $ $.CurrentApp $.CurrentApp.useConfigChecksumV2)) }}
+{{- $input = toJson $checksum.parts }}
+{{- end }}
+{{- printf "checksum/config: '%s'" ($input | sha256sum) }}
 {{- end }}
 
 {{- define "apps-components._generate-config-checksum" }}
 {{- $ := index . 0 }}
 {{- $containersType := index . 1 }}
+{{- $checksum := index . 2 }}
 {{- with $.CurrentApp }}
-{{- range $_, $configFile := $.CurrentContainer.configFiles }}
-{{- print (include "fl.value" (list $ . $configFile.content)) }}
+{{- range $source := list "configFiles" "secretConfigFiles" }}
+{{- range $_, $configFile := index $.CurrentContainer $source }}
+{{- with include "fl.value" (list $ . $configFile.content) }}
+{{- $_ := set $checksum "parts" (append $checksum.parts .) }}
+{{- $_ = set $checksum "fileCount" (add1 $checksum.fileCount) }}
 {{- end }}
-{{- range $_, $configFile :=  $.CurrentContainer.secretConfigFiles }}
-{{- print (include "fl.value" (list $ . $configFile.content)) }}
 {{- end }}
-{{- range $_, $configFile :=  $.CurrentContainer.configFilesYAML }}
-
+{{- end }}
+{{- range $_, $configFile := $.CurrentContainer.configFilesYAML }}
+{{- if kindIs "map" $configFile.content }}
+{{- $_ := set $checksum "fileCount" (add1 $checksum.fileCount) }}
+{{- end }}
 {{- include "apps-helpers.generateConfigYAML" (list $ $configFile.content $configFile.content "content") }}
-{{- $configFile.content | toYaml }}
+{{- $_ := set $checksum "parts" (append $checksum.parts (toYaml $configFile.content)) }}
 {{- end }}
 {{- $secretData := include "apps-components.generateSecretEnvVarsData" (list $ $.CurrentContainer $.CurrentContainer.secretEnvVars) | trim }}
 {{- if $secretData }}
-{{- dict "secretEnvVars" (dict "containersType" $containersType "containerName" $.CurrentContainer.name "data" ($secretData | fromYaml)) | toJson }}
+{{- $secret := dict "secretEnvVars" (dict "containersType" $containersType "containerName" $.CurrentContainer.name "data" ($secretData | fromYaml)) | toJson }}
+{{- $_ := set $checksum "parts" (append $checksum.parts $secret) }}
 {{- end }}
 {{- end }}
 {{- end }}

@@ -105,6 +105,44 @@ Dir.mktmpdir('helm-apps-core-') do |tmp|
       raise 'empty profile leaked into data' unless doc.fetch('data', {}).empty?
     end
   end
+  check.call('exact environment wins over multiple regexes for lists and policy maps') do
+    docs = manifests.call('env-exact.yaml')
+    service = find.call(docs, 'Service', 'frontend')
+    policy = find.call(docs, 'NetworkPolicy', 'frontend')
+    raise 'wrong port' unless service.dig('spec', 'ports', 0, 'port') == 80
+    raise 'wrong selector' unless policy.dig('spec', 'podSelector', 'matchLabels', 'app') == 'frontend'
+  end
+  check.call('multiple regexes still fail without an exact environment') do
+    _, err, status = render.call('env-exact.yaml', '--set', 'global.env=prod-test')
+    raise "expected E_ENV_REGEX_AMBIGUOUS: #{err}" unless !status.success? && err.include?('E_ENV_REGEX_AMBIGUOUS')
+  end
+
+  check.call('StatefulSet defaults serviceName and validates claims after includes') do
+    docs = manifests.call('stateful-storage.yaml')
+    spec = find.call(docs, 'StatefulSet', 'db').fetch('spec')
+    raise 'missing serviceName' unless spec['serviceName'] == 'db'
+    raise 'unexpected Service' if docs.any? { |d| d['kind'] == 'Service' }
+    raise 'storageClass lost' unless spec.dig('volumeClaimTemplates', 0, 'spec', 'storageClassName') == ''
+    external = manifests.call('stateful-storage.yaml', '--set', 'apps-stateful.db.service.name=external-db')
+    raise 'external service ignored' unless find.call(external, 'StatefulSet', 'db').dig('spec', 'serviceName') == 'external-db'
+  end
+  %w[containers initContainers].each do |section|
+    path = "apps-stateful.db.#{section}.main"
+    check.call("strict rejects persistentVolumes in #{section}") do
+      _, err, status = render.call('stateful-storage.yaml', '--set', "#{path}.persistentVolumes.logs.size=1Gi")
+      unless !status.success? && err.include?('E_STRICT_UNKNOWN_KEY') && err.include?("#{path}.persistentVolumes")
+        raise "missing spelling diagnostic: #{err}"
+      end
+    end
+    check.call("strict requires storageClass in #{section}") do
+      _, err, status = render.call('stateful-storage.yaml', '--set', "#{path}.persistantVolumes.logs.size=1Gi",
+                                   '--set', "#{path}.persistantVolumes.logs.mountPath=/logs")
+      unless !status.success? && err.include?('E_REQUIRED_VALUE') && err.include?("#{path}.persistantVolumes.logs.storageClass")
+        raise "missing storageClass diagnostic: #{err}"
+      end
+    end
+  end
+
   check.call('werf.env works without repo') do
     doc = find.call(manifests.call('werf-values.yaml'), 'ConfigMap', 'example')
     raise 'unexpected repo label' if doc.dig('metadata', 'labels').key?('repo')

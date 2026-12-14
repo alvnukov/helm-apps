@@ -2,7 +2,7 @@
 {{- $ := index . 0 }}
 {{- $relativeScope := index . 1 }}
 {{- with $relativeScope }}
-{{- $volumes := include "apps-compat.renderListResolved" (list $ . "volumes" .volumes) | trim }}
+{{- $sources := list (include "apps-compat.renderListResolved" (list $ . "volumes" .volumes) | trim) }}
 {{- $hadContainer := hasKey $ "CurrentContainer" }}
 {{- $previousContainer := $.CurrentContainer }}
 {{- $hadContainersType := hasKey $.CurrentApp "_currentContainersType" }}
@@ -13,7 +13,7 @@
 {{- $_ := set $container "name" $containerName }}
 {{- $_ = set $ "CurrentContainer" $container }}
 {{- $_ = set $.CurrentApp "_currentContainersType" $containersType }}
-{{- $volumes = list $volumes (include "apps-compat.renderListResolved" (list $ $container "volumes" $container.volumes) | trim) | join "\n" | trim }}
+{{- $sources = append $sources (include "apps-compat.renderListResolved" (list $ $container "volumes" $container.volumes) | trim) }}
 {{- end }}
 {{- end }}
 {{- end }}
@@ -27,7 +27,7 @@
 {{- else }}
 {{- $_ := unset $.CurrentApp "_currentContainersType" }}
 {{- end }}
-{{- $volumes = list $volumes (include "apps-helpers.generateVolumes" (list $ .) | trim) | join "\n" | trim }}
+{{- $volumes := include "apps-compat.joinLists" (append $sources (include "apps-helpers.generateVolumes" (list $ .) | trim)) }}
 {{- if $volumes }}
 {{- $names := dict }}
 {{- range $volume := fromYamlArray $volumes }}
@@ -64,7 +64,11 @@ matchLabels:
 {{- $ := index . 0 }}
 {{- $relativeScope := index . 1 }}
 {{- with $relativeScope }}
+{{- if kindIs "invalid" .service }}
+{{- .name }}
+{{- else }}
 {{- include "fl.value" (list $ . .service.name) }}
+{{- end }}
 {{- $_ := set . "__specName__" "serviceName"}}
 {{- end }}
 {{- end }}
@@ -73,28 +77,49 @@ matchLabels:
 {{- $ := index . 0 }}
 {{- $relativeScope := index . 1 }}
 {{- with $relativeScope }}
-{{- include "apps-compat.renderListResolved" (list $ . "volumeClaimTemplates" .volumeClaimTemplates) | nindent 0 }}
-{{- /* Loop through containers to generate Pod volumes */ -}}
+{{- $claims := include "apps-compat.renderListResolved" (list $ . "volumeClaimTemplates" .volumeClaimTemplates) | trim }}
+{{- $generated := include "apps-specs.generatedVolumeClaims" $ | trim }}
+{{- include "apps-compat.joinLists" (list $claims $generated) | nindent 0 }}
+{{- $_ := set . "__specName__" "volumeClaimTemplates"}}
+{{- end }}
+{{- end }}
+
+{{- define "apps-specs.generatedVolumeClaims" }}
+{{- /* Existing StatefulSets cannot change their claim templates during an upgrade. */ -}}
+{{- $v2 := include "fl.isTrue" (list $ $.CurrentApp $.CurrentApp.useVolumeClaimTemplatesV2) }}
 {{- range $_, $containersType := list "initContainers" "containers" }}
 {{- range $_containerName, $_container := index $.CurrentApp $containersType }}
 {{- if include "fl.isTrue" (list $ . .enabled) }}
 {{- $_ := set . "name" $_containerName }}
 {{- $_ = set $ "CurrentContainer" $_container }}
 {{- range $persistantVolumeName, $persistantVolume := .persistantVolumes }}
-{{- $pvcName := print $persistantVolumeName "-" $containersType "-" $.CurrentApp.name "-" $.CurrentContainer.name "-" $persistantVolume.mountPath | include "fl.formatStringAsDNSLabel" }}
-  - metadata:
-    name: {{ $pvcName }}
+{{- $mount := include "apps-helpers.persistentVolumeMount" (list $ $containersType $persistantVolumeName $persistantVolume) | fromJson }}
+- metadata:
+    name: {{ $mount.name }}
   spec:
-    accessModes:{{ include "fl.value" (list $ . $persistantVolume.accessModes) | default "\n- ReadWriteOnce" | trim | nindent 4 }}
+    {{- if $v2 }}
+    accessModes:{{ include "apps-compat.renderListResolved" (list $ . "accessModes" $persistantVolume.accessModes) | default "- ReadWriteOnce" | nindent 6 }}
+    {{- else }}
+    accessModes:{{ include "fl.value" (list $ . $persistantVolume.accessModes) | default "- ReadWriteOnce" | trim | nindent 6 }}
+    {{- end }}
     resources:
       requests:
         storage: {{ include "fl.value" (list $ . $persistantVolume.size) }}
+    {{- if $v2 }}
+    {{- /* An empty string disables the default class. Missing or null keeps it. */}}
+    {{- $class := $persistantVolume.storageClass }}
+    {{- if kindIs "map" $class }}
+    {{- $class = (include "apps-compat.selectEnvValueJson" (list $ (mergeOverwrite (dict "_default" nil) $class)) | fromJson).wrapper }}
+    {{- end }}
+    {{- if not (kindIs "invalid" $class) }}
+    storageClassName: {{ include "fl.value" (list $ . $class) | quote }}
+    {{- end }}
+    {{- else }}
     storageClassName: {{ include "fl.value" (list $ . $persistantVolume.storageClass) }}
+    {{- end }}
     volumeMode: Filesystem
 {{- end }}
 {{- end }}
 {{- end }}
-{{- end }}
-{{- $_ := set . "__specName__" "volumeClaimTemplates"}}
 {{- end }}
 {{- end }}

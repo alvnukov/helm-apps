@@ -8,12 +8,39 @@
 {{- end -}}
 {{- end -}}
 
+{{- define "apps-stateful.validateClaims" -}}
+{{- $ := . -}}
+{{- range $section := list "containers" "initContainers" -}}
+  {{- range $name, $container := index $.CurrentApp $section -}}
+    {{- if or (not (hasKey $container "enabled")) (include "fl.isTrue" (list $ $container $container.enabled)) -}}
+    {{- $path := printf "apps-stateful.%s.%s.%s" $.CurrentApp.name $section $name -}}
+    {{- if hasKey $container "persistentVolumes" -}}
+      {{- include "apps-utils.error" (list $ "E_STRICT_UNKNOWN_KEY" "unknown key 'persistentVolumes'" "use persistantVolumes" "docs/reference-values.md#param-containers" (print $path ".persistentVolumes")) -}}
+    {{- end -}}
+    {{- if and (hasKey $container "persistantVolumes") (not (kindIs "map" $container.persistantVolumes)) -}}
+      {{- include "apps-utils.error" (list $ "E_REQUIRED_VALUE" "persistantVolumes must be a map" "provide a map of named claims" "docs/reference-values.md#param-containers" (print $path ".persistantVolumes")) -}}
+    {{- end -}}
+    {{- range $volume, $claim := $container.persistantVolumes -}}
+      {{- range $key := list "mountPath" "size" "storageClass" -}}
+        {{- if not (and (kindIs "map" $claim) (hasKey $claim $key)) -}}
+          {{- include "apps-utils.error" (list $ "E_REQUIRED_VALUE" (printf "missing required claim field '%s'" $key) "set mountPath, size and storageClass" "docs/reference-values.md#param-containers" (printf "%s.persistantVolumes.%s.%s" $path $volume $key)) -}}
+        {{- end -}}
+      {{- end -}}
+    {{- end -}}
+    {{- end -}}
+  {{- end -}}
+{{- end -}}
+{{- end -}}
+
 {{- define "apps-stateful.render" }}
 {{- $ := . }}
 {{- with $.CurrentApp }}
 {{- if include "apps-compat.strictEnabled" (list $) }}
 {{- $allowedKeys := include "apps-compat.workloadAllowedKeys" (list "apps-stateful") | fromJsonArray }}
 {{- include "apps-compat.enforceAllowedKeys" (list $ . $allowedKeys (printf "apps-stateful.%s" $.CurrentApp.name)) }}
+{{- if include "fl.isTrue" (list $ . .useVolumeClaimTemplatesV2) }}
+{{- include "apps-stateful.validateClaims" $ }}
+{{- end }}
 {{- end }}
 {{- if not .containers }}
 {{- include "apps-utils.error" (list $ "E_APP_CONTAINERS_REQUIRED" (printf "app '%s' is enabled but containers are not configured" $.CurrentApp.name) "set containers.<name>.image or disable the app (enabled=false)" "docs/reference-values.md#param-containers") }}

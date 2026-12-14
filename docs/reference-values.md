@@ -86,7 +86,8 @@ global:
 - Текущая реализация strict-check покрывает:
   - top-level `apps-*` имена;
   - `apps-network-policies`;
-  - built-in workload-секции: `apps-stateless`, `apps-stateful`, `apps-daemonsets`, `apps-jobs`, `apps-cronjobs`.
+  - built-in workload-секции: `apps-stateless`, `apps-stateful`, `apps-daemonsets`, `apps-jobs`, `apps-cronjobs`;
+  - у StatefulSet с `useVolumeClaimTemplatesV2: true` после применения профилей проверяются поля `persistantVolumes` включённых контейнеров и init-контейнеров. Написание `persistentVolumes` вызывает `E_STRICT_UNKNOWN_KEY`, отсутствие `mountPath`, `size` или `storageClass` вызывает `E_REQUIRED_VALUE`.
 - На top-level strict-check валидирует только `apps-*` имена:
   - встроенные `apps-*` группы разрешены;
   - custom-группы разрешены через `__GroupVars__.type`;
@@ -572,6 +573,10 @@ Stateful-specific:
 - `ordinals` (1.26+),
 - `volumeClaimTemplates`.
 
+Если блока `service` нет, `spec.serviceName` совпадает с именем StatefulSet. Для внешнего Service с другим именем укажите `service.name`. При `service.enabled: false` без имени библиотека оставляет `serviceName` незаданным, в том числе для конфигураций с `extraSpec`.
+
+Для Deployment, StatefulSet и DaemonSet флаг `useConfigChecksumV2: true` на уровне приложения учитывает границы файлов при вычислении `checksum/config`. Это позволяет различать, например, пары содержимого `abc` + `def` и `ab` + `cdef`. По умолчанию сохраняется алгоритм 1.10.1. Включение флага при нескольких управляемых файлах может вызвать однократный rollout.
+
 ### 4.3.1 DaemonSets
 <a id="param-daemonsets"></a>
 
@@ -701,6 +706,20 @@ containers:
 - `persistantVolumes`
 - `resizePolicy` (1.27+, in-place resize)
 - `restartPolicy` (1.28+, native sidecar; имеет смысл только у `initContainers`)
+
+В `apps-stateful` каждый ключ в `persistantVolumes` контейнера или initContainer добавляет один элемент в `spec.volumeClaimTemplates` и соответствующий `volumeMount`. Можно указать несколько томов с разными `mountPath`. Явные `volumeClaimTemplates` идут первыми, для них задайте `volumeMounts` вручную.
+
+Для нескольких PVC достаточно прежнего синтаксиса. По умолчанию сохраняются правила 1.10.1. Задавайте `mountPath` обычной строкой и `accessModes` списком внутри строки YAML. Значение `storageClass: ""` даёт `null` в манифесте, а `storageClass: '""'` даёт пустую строку.
+
+Флаг `apps-stateful.<app>.useVolumeClaimTemplatesV2: true` меняет только автоматически создаваемые шаблоны PVC у выбранного приложения.
+
+- `mountPath` разрешается с учётом окружения и шаблонов. Полученный путь используется в имени PVC и в монтировании.
+- `storageClass: ""` запрещает выбор StorageClass по умолчанию. При `null` поле `storageClassName` пропускается. Передавайте имя без дополнительных кавычек внутри строки.
+- Для нативного списка `accessModes` нужен также `global.validation.allowNativeListsInBuiltInListFields: true`. По умолчанию используется `ReadWriteOnce`.
+
+**Перед включением V2** сравните `spec.volumeClaimTemplates` с текущим StatefulSet. Изменённые шаблоны PVC нельзя применить обычным обновлением. Если они отличаются, сохраните прежний режим до отдельной миграции.
+
+Для `volumes`, `volumeMounts`, `volumeClaimTemplates`, `env` и `envFrom` можно использовать строку YAML со списком через дефисы или в квадратных скобках. При объединении с автоматически созданными элементами строка `"[]"` не добавляет элементов.
 
 `volumes` включённого контейнера или initContainer добавляются в Pod вместе с workload-level `volumes` и автоматически создаваемыми config/secret volumes. Имена должны быть уникальны; конфликт даёт `E_VOLUME_NAME_CONFLICT`.
 
@@ -932,6 +951,8 @@ secretConfigFiles:
 - как nested `service` у workload;
 - как отдельный объект в `apps-services`.
 
+При отсутствии `ports` или подходящей ветки окружения вложенный Service не создаётся. Для headless Service без портов задайте `enabled: true`, `headless: true` и явный пустой список в строке `ports: "[]"`.
+
 Типовые поля:
 - `enabled`
 - `name`
@@ -960,11 +981,14 @@ secretConfigFiles:
 - `tls.secret_name`
 - `dexAuth`
 
+Задавайте `ingressClassName`, `tls.secret_name` и имя Certificate строками. Значения вроде `"on"` и `"123"` сохраняют строковый тип. Старые шаблоны с `| quote` или `| squote` продолжают работать.
+
 `dexAuth` поля:
 - `enabled`
 - `clusterDomain`
+- `createWithoutTLS`
 
-Dex auth поддерживается при рендере через Helm и werf. В auth URL namespace берётся из `werf.namespace`, если он задан, иначе из `.Release.Namespace`. Ingress и Certificate получают общие аннотации библиотеки, включая release-аннотации при `global.deploy.annotateAllWithRelease`.
+`dexAuth.enabled: true` включает аннотации Ingress. При включённом TLS создаётся связанный DexAuthenticator со ссылкой на Secret сертификата. Без TLS по умолчанию используется внешний аутентификатор. Чтобы создать DexAuthenticator без TLS, укажите `dexAuth.createWithoutTLS: true`. В auth URL namespace берётся из `werf.namespace`, если он задан, иначе из `.Release.Namespace`. Ingress и Certificate получают общие аннотации библиотеки, включая release-аннотации при `global.deploy.annotateAllWithRelease`.
 
 Навигация: [Parameter Index](parameter-index.md#networking-and-scaling) | [Наверх](#top)
 
@@ -1044,6 +1068,14 @@ Dex auth поддерживается при рендере через Helm и w
 - `type`
 - `data`
 - `envVars`
+
+В карте файлов `data` ключ задаёт имя файла, а библиотека кодирует содержимое в base64 и добавляет `envVars`. При совпадении ключей файл имеет приоритет. В строке `data: |` укажите готовую YAML-карту со значениями в base64. Непустая готовая карта по умолчанию полностью определяет Secret.data, шаблоны из `envVars` не вычисляются.
+
+Флаг `apps-secrets.<name>.mergeEnvVarsIntoData: true` добавляет `envVars` и к готовой карте. При этом некорректный формат карты вызывает `E_SECRET_DATA`, а повтор ключа между источниками — `E_SECRET_DATA_CONFLICT`.
+
+Для переключения готовой карты по окружениям задайте `data._default`. Пустая выбранная ветка оставляет только `envVars`.
+
+Без `_default` при совпадении имени файла с окружением готовая карта base64 имеет приоритет. Если выбран обычный текст, а соседняя ветка содержит карту base64 или шаблон, рендер останавливается с `E_SECRET_DATA_AMBIGUOUS`. Для такого набора файлов укажите явно закодированное содержимое через `data: |`.
 
 ### 14.3 `apps-pvcs`
 

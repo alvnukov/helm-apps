@@ -773,6 +773,10 @@ apps-stateful:
   ## Имя первого приложения. Используется в основном для генерации имён ресурсов.
   app-1:
     _include: ["apps-stateful-defaultApp"]
+    # У существующего StatefulSet сначала сверьте volumeClaimTemplates с развёрнутым манифестом.
+    # useVolumeClaimTemplatesV2: true
+    # Новая контрольная сумма нескольких файлов может вызвать однократный rollout.
+    # useConfigChecksumV2: true
     # werfWeight задает порядок выкатки приложений добавляя аннотацию werf.io/weight: "NUM"
     # аннотация добавляется на все автоматически связанные с приложением ресурсы
     # подробнее: https://ru.werf.io/documentation/v1.2/reference/deploy_annotations.html#resource-weight
@@ -1001,6 +1005,10 @@ apps-stateful:
             mountPath: /data2
             storageClass: localStorage
             size: 1Gi
+          logs:
+            mountPath: /logs
+            storageClass: standard
+            size: 2Gi
 
     ## Список инит-контейнеров приложения. Можно указать несколько.
     # Конфигурация доступных параметров идентична конфигурации containers, описанная выше ^^
